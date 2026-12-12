@@ -75,7 +75,13 @@ mat4 current_world_to_object(uint geometry_idx) {
 			vec4(0.0, 0.0, 0.0, 1.0)));
 }
 
+// Must match the type RenderRaytracing binds at binding 7, which follows
+// rendering/reflections/sky_reflections/texture_array_reflections (true by default on desktop).
+#ifdef USE_RADIANCE_OCTMAP_ARRAY
+layout(set = 0, binding = 7) uniform texture2DArray radiance_octmap;
+#else
 layout(set = 0, binding = 7) uniform texture2D radiance_octmap;
+#endif
 layout(set = 0, binding = 8) uniform sampler radiance_sampler;
 
 layout(set = 1, binding = 0) uniform texture2D bindless_textures[];
@@ -470,8 +476,13 @@ vec3 sample_environment(vec3 ray_direction) {
 	vec2 border = vec2(scene_data_block.data.radiance_border_size,
 			1.0 - scene_data_block.data.radiance_border_size * 2.0);
 	vec2 sky_uv = vec3_to_oct_with_border(sky_direction, border);
-	return textureLod(sampler2D(radiance_octmap, radiance_sampler), sky_uv, 0.0).rgb *
-			scene_data_block.data.IBL_exposure_normalization;
+#ifdef USE_RADIANCE_OCTMAP_ARRAY
+	// Layer 0 is the unfiltered (roughness 0) radiance, matching mip 0 of the 2D path.
+	vec3 sky = textureLod(sampler2DArray(radiance_octmap, radiance_sampler), vec3(sky_uv, 0.0), 0.0).rgb;
+#else
+	vec3 sky = textureLod(sampler2D(radiance_octmap, radiance_sampler), sky_uv, 0.0).rgb;
+#endif
+	return sky * scene_data_block.data.IBL_exposure_normalization;
 }
 
 // Chooses a diffuse or specular lobe, samples it, and advances the path state.
